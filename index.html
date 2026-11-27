@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e13">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Mini-Bloomberg</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">◆</span>
+      <span class="title">Mini-Bloomberg</span>
+    </div>
+    <div class="top-actions">
+      <button id="btnRefresh" class="icon-btn" title="Aktualisieren" aria-label="Aktualisieren">⟳</button>
+      <button id="btnCompare" class="icon-btn" title="Vergleich" aria-label="Vergleich">≋</button>
+      <button id="btnEdit" class="icon-btn" title="Watchlist bearbeiten" aria-label="Watchlist bearbeiten">✎</button>
+      <button id="btnSettings" class="icon-btn" title="Einstellungen" aria-label="Einstellungen">⚙</button>
+    </div>
+  </header>
+
+  <div class="subbar">
+    <div class="ranges" id="rangeBar" role="tablist" aria-label="Zeitraum"></div>
+    <div class="status" id="status"></div>
+  </div>
+
+  <main>
+    <div id="notice" class="notice" hidden></div>
+    <div id="grid" class="grid"></div>
+  </main>
+
+  <!-- Detailansicht -->
+  <div id="detail" class="overlay" hidden>
+    <div class="sheet">
+      <div class="sheet-head">
+        <div>
+          <div class="d-name" id="dName"></div>
+          <div class="d-sub" id="dSub"></div>
+        </div>
+        <button class="icon-btn close" data-close aria-label="Schließen">✕</button>
+      </div>
+      <div class="d-price-row">
+        <span class="d-price" id="dPrice"></span>
+        <span class="chg" id="dChg"></span>
+      </div>
+      <div class="ranges cur-bar" id="dCurBar" hidden></div>
+      <div class="ranges" id="dRangeBar"></div>
+      <div class="chart-wrap big"><canvas id="dCanvas"></canvas></div>
+      <div class="stats" id="dStats"></div>
+    </div>
+  </div>
+
+  <!-- Vergleich -->
+  <div id="compare" class="overlay" hidden>
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="d-name">Vergleich (in %)</div>
+        <button class="icon-btn close" data-close aria-label="Schließen">✕</button>
+      </div>
+      <div class="ranges" id="cRangeBar"></div>
+      <div class="chart-wrap big"><canvas id="cCanvas"></canvas></div>
+      <div class="legend" id="cLegend"></div>
+      <div class="hint">Werte antippen zum Ein-/Ausblenden:</div>
+      <div class="chips" id="cChips"></div>
+    </div>
+  </div>
+
+  <!-- Watchlist bearbeiten -->
+  <div id="editor" class="overlay" hidden>
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="d-name">Watchlist bearbeiten</div>
+        <button class="icon-btn close" data-close aria-label="Schließen">✕</button>
+      </div>
+      <div class="search-row">
+        <input id="searchInput" type="search" placeholder="Suche nach Name oder Ticker …" autocomplete="off">
+      </div>
+      <div class="quick-add">
+        <span class="hint">Schnell hinzufügen:</span>
+        <button class="chip" data-metal="XAU">Gold €</button>
+        <button class="chip" data-metal="XAG">Silber €</button>
+        <button class="chip" data-metal="XPT">Platin €</button>
+      </div>
+      <div id="searchResults" class="search-results"></div>
+      <div class="hint" id="editCount"></div>
+      <ul id="editList" class="edit-list"></ul>
+      <details class="manual">
+        <summary>Manuell hinzufügen</summary>
+        <div class="form-grid">
+          <label>Name <input id="mName" placeholder="z. B. Xtrackers MSCI World IT"></label>
+          <label>Symbol <input id="mSym" placeholder="z. B. XDWT.DE (Yahoo) oder AAPL"></label>
+          <label>Quelle
+            <select id="mSrc">
+              <option value="td">Twelve Data (US-Aktien, ETFs)</option>
+              <option value="yf">Yahoo über Proxy (Xetra: Symbol.DE)</option>
+              <option value="av">Alpha Vantage (Xetra: Symbol.DEX, nur Schlusskurse)</option>
+            </select>
+          </label>
+          <label>Währung <input id="mCur" placeholder="USD / EUR" value="USD"></label>
+        </div>
+        <button id="mAdd" class="btn">Hinzufügen</button>
+      </details>
+    </div>
+  </div>
+
+  <!-- Einstellungen -->
+  <div id="settings" class="overlay" hidden>
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="d-name">Einstellungen</div>
+        <button class="icon-btn close" data-close aria-label="Schließen">✕</button>
+      </div>
+      <div class="form-grid">
+        <label>Twelve Data API-Schlüssel
+          <input id="sTd" class="masked" type="text" name="td-api-key" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore placeholder="von twelvedata.com">
+        </label>
+        <label>Yahoo-Proxy-Adresse (dein Cloudflare Worker, für Xetra &amp; Europa)
+          <input id="sProxy" type="url" autocomplete="off" spellcheck="false" placeholder="https://kurse.DEINNAME.workers.dev">
+        </label>
+        <div class="btn-row">
+          <button id="sProxyTest" class="btn" type="button">Proxy testen</button>
+        </div>
+        <div class="usage" id="sProxyRes"></div>
+        <label>Alpha Vantage API-Schlüssel (optional, nur Schlusskurse)
+          <input id="sAv" class="masked" type="text" name="av-api-key" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore placeholder="von alphavantage.co">
+        </label>
+        <label class="check"><input id="sShow" type="checkbox"> Schlüssel anzeigen</label>
+        <label>Kurse höchstens alle … Minuten neu laden
+          <select id="sInterval">
+            <option value="15">15</option>
+            <option value="30">30</option>
+            <option value="60">60</option>
+            <option value="120">120</option>
+          </select>
+        </label>
+        <label>Xetra-Werte (Alpha Vantage) höchstens alle … Stunden
+          <select id="sAvInterval">
+            <option value="2">2</option>
+            <option value="4">4</option>
+            <option value="8">8</option>
+            <option value="24">24</option>
+          </select>
+        </label>
+      </div>
+      <button id="sSave" class="btn primary">Speichern</button>
+
+      <h3>Währung</h3>
+      <p class="hint">Dollar-Werte mit dem aktuellen Euro-Dollar-Kurs in Euro umrechnen. Einzeln geht es in der großen Ansicht (Kachel antippen).</p>
+      <div class="btn-row">
+        <button id="sAllEur" class="btn" type="button">Alle Dollar-Werte in Euro</button>
+        <button id="sAllOrig" class="btn" type="button">Alle in Originalwährung</button>
+      </div>
+      <div class="usage" id="sUsage"></div>
+
+      <h3>Watchlist übertragen (PC ⇄ Handy)</h3>
+      <p class="hint">Watchlist als Text kopieren und auf dem anderen Gerät einfügen.</p>
+      <textarea id="sExport" rows="4" spellcheck="false"></textarea>
+      <div class="btn-row">
+        <button id="sCopy" class="btn">Exportieren / kopieren</button>
+        <button id="sImport" class="btn">Importieren</button>
+        <button id="sReset" class="btn danger">Start-Watchlist</button>
+      </div>
+      <div class="btn-row">
+        <button id="sClearCache" class="btn danger">Kurs-Cache leeren</button>
+      </div>
+      <p class="hint small">Daten: Twelve Data, Yahoo Finance, Alpha Vantage. Kurse können verzögert sein. Keine Anlageberatung.</p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
