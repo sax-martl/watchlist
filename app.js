@@ -274,14 +274,16 @@ async function yfIntraday(sym) {
   const all = [];
   (res.timestamp || []).forEach((t, i) => { if (cl[i] != null && isFinite(cl[i])) all.push([t * 1000, +cl[i]]); });
   if (!all.length) throw new Error('keine Kurse');
-  const dayKey = ms => new Date(ms + off).toISOString().slice(0, 10);
+  // Futures: der Handelstag beginnt am Vorabend um 18 Uhr New Yorker Zeit → 6 h nach vorn schieben
+  const shift = /=F$/.test(sym) ? 6 * 3600000 : 0;
+  const dayKey = ms => new Date(ms + off + shift).toISOString().slice(0, 10);
   const lastDay = dayKey(all[all.length - 1][0]);
   const pts = all.filter(p => dayKey(p[0]) === lastDay);
   const before = all.filter(p => dayKey(p[0]) < lastDay);
   const prev = before.length ? before[before.length - 1][1] : (meta.chartPreviousClose || null);
   const mt = meta.regularMarketTime ? meta.regularMarketTime * 1000 : pts[pts.length - 1][0];
   if (meta.regularMarketPrice && mt > pts[pts.length - 1][0] && dayKey(mt) === lastDay) pts.push([mt, +meta.regularMarketPrice]);
-  return { t: Date.now(), pts, prev, mt, cur: meta.currency };
+  return { t: Date.now(), pts, prev, mt, cur: meta.currency, day: lastDay };
 }
 
 // Tagesverlauf eines Eintrags: { pts, prev, mt } – Metalle in EUR umgerechnet
@@ -326,6 +328,12 @@ function metricsOf(it, rid) {
   const d = intradayOf(it);
   if (!d || !d.pts || !d.pts.length) return { ...m, s: [], perf: null, hi: null, lo: null, base: null, noIntraday: true };
   let pts = d.pts, prev = d.prev;
+  // Futures: Vortag = offizieller Abrechnungskurs aus den Tageskerzen (wie bei Bank-Indikationen)
+  if (it.src === 'yf' && /=F$/.test(it.sym)) {
+    const c = cacheGet('yf', it.sym);
+    const b = c && c.bars;
+    if (b && b.length > 1) prev = b[b.length - 1][0] === d.day ? b[b.length - 2][1] : b[b.length - 1][1];
+  }
   if (it.src !== 'metal' && it.eur && (d.cur || s.native) === 'USD') {
     const fx = iGet(YF_FX);
     if (fx && fx.pts && fx.pts.length) {
@@ -785,6 +793,8 @@ function symLabel(it) {
   if (it.src === 'metal') return it.sym + '/EUR';
   if (it.src === 'av') return it.sym.replace(/\.DEX$/, '') + ' · Xetra';
   if (it.src === 'yf') {
+    if (/=F$/.test(it.sym)) return 'Future';
+    if (it.sym.startsWith('^')) return it.sym.slice(1) + ' · Index';
     const suf = yfSuffix(it.sym);
     return YF_SUFFIX[suf] ? it.sym.slice(0, -suf.length - 1) + ' · ' + YF_SUFFIX[suf][0] : it.sym;
   }
@@ -925,7 +935,7 @@ function closeOverlays() {
   document.querySelectorAll('.overlay').forEach(o => { o.hidden = true; });
   document.body.style.overflow = '';
   renderAll();
-  if (wasEditor) refresh(false);     // neu hinzugefügte Werte gleich laden
+  if (wasEditor) { refresh(false); intradayTick(); }     // neu hinzugefügte Werte gleich laden
 }
 window.addEventListener('popstate', closeOverlays);
 document.querySelectorAll('.overlay').forEach(o => {
@@ -1175,17 +1185,18 @@ async function searchYF(q) {
   const j = await r.json();
   const rows = [];
   for (const d of j.quotes || []) {
-    if (!['EQUITY', 'ETF'].includes(d.quoteType) || !d.symbol) continue;
+    if (!['EQUITY', 'ETF', 'INDEX', 'FUTURE'].includes(d.quoteType) || !d.symbol) continue;
     const us = YF_US_EXCH.has(d.exchange);
-    if (us && settings.td) continue;              // US-Werte kommen von Twelve Data
+    if (us && settings.td && ['EQUITY', 'ETF'].includes(d.quoteType)) continue;   // US-Aktien kommen von Twelve Data
     const suf = yfSuffix(d.symbol);
     const info = YF_SUFFIX[suf];
     const name = d.longname || d.shortname || d.symbol;
+    const fut = d.quoteType === 'FUTURE';
     rows.push({
-      name, rank: suf === 'DE' ? 0.5 : 1,
+      name, rank: suf === 'DE' ? 0.5 : d.quoteType === 'INDEX' ? 0.7 : 1,
       meta: `${d.symbol} · ${d.exchDisp || d.exchange} · ${d.typeDisp || d.quoteType}`,
-      tag: '<span class="tag av">Yahoo, ~15 Min.</span>',
-      item: { src: 'yf', sym: d.symbol, name, cur: info ? info[1] : (us ? 'USD' : 'EUR') },
+      tag: fut ? '<span class="tag av">Future, fast rund um die Uhr</span>' : '<span class="tag av">Yahoo, ~15 Min.</span>',
+      item: { src: 'yf', sym: d.symbol, name, cur: info ? info[1] : (us || fut || d.symbol.startsWith('^') ? 'USD' : 'EUR') },
     });
   }
   return rows;
@@ -1225,8 +1236,20 @@ function shortName(n) {
     .replace(/\s{2,}/g, ' ').trim() || n;
 }
 
+// Indizes als „Indikation“ über den Future (läuft fast rund um die Uhr, wie die Bank-Indikationen)
+const INDEX_FUT = {
+  NDX: { sym: 'NQ=F', name: 'Nasdaq 100 (Indikation)' },
+  SPX: { sym: 'ES=F', name: 'S&P 500 (Indikation)' },
+};
+
 document.querySelector('.quick-add').addEventListener('click', e => {
-  const b = e.target.closest('[data-metal]'); if (!b) return;
+  const b = e.target.closest('[data-metal],[data-index]'); if (!b) return;
+  if (b.dataset.index) {
+    if (!settings.proxy) { toast('Dafür bitte zuerst die Proxy-Adresse eintragen'); return; }
+    const x = INDEX_FUT[b.dataset.index];
+    addItem({ src: 'yf', sym: x.sym, name: x.name, cur: 'USD' });
+    return;
+  }
   const m = b.dataset.metal;
   addItem({ src: 'metal', sym: m, name: METALS[m], cur: 'EUR' });
 });

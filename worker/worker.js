@@ -9,7 +9,7 @@
  *   const ALLOWED_ORIGINS = ['https://DEINNAME.github.io', 'http://localhost:8765'];
  * Leer lassen = jede Webseite darf den Proxy benutzen.
  */
-const ALLOWED_ORIGINS = [];
+const ALLOWED_ORIGINS = ['https://sax-martl.github.io', 'http://localhost:8765'];
 
 const RANGES = new Set(['5d', '1mo', '3mo', '6mo', '1y', '2y', '5y']);
 const INTERVALS = new Set(['1d', '1wk', '1h', '30m', '15m', '5m']);
