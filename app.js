@@ -100,6 +100,19 @@ if (!LS.get('wl.mig.yf', false)) {
   LS.set('wl.list', list);
   LS.set('wl.mig.yf', true);
 }
+// Börsen-Indizes (^NDX, ^GSPC) laufen nur zur US-Handelszeit → durch die Indikation (Future) ersetzen
+{
+  const IDX = { '^NDX': ['NQ=F', 'Nasdaq 100 (Indikation)'], '^GSPC': ['ES=F', 'S&P 500 (Indikation)'] };
+  let changed = false;
+  list = list.flatMap(it => {
+    const m = it.src === 'yf' && IDX[it.sym];
+    if (!m) return [it];
+    changed = true;
+    if (list.some(x => x.src === 'yf' && x.sym === m[0])) return [];   // Indikation schon drin
+    return [{ ...it, sym: m[0], name: m[1], cur: 'USD' }];
+  });
+  if (changed) LS.set('wl.list', list);
+}
 let range = LS.get('wl.range', '3M');
 if (!RANGES.some(r => r.id === range)) range = '3M';
 let cmpSel = LS.get('wl.cmp', null);
@@ -1186,6 +1199,15 @@ async function searchYF(q) {
   const rows = [];
   for (const d of j.quotes || []) {
     if (!['EQUITY', 'ETF', 'INDEX', 'FUTURE'].includes(d.quoteType) || !d.symbol) continue;
+    const ind = INDEX_FUT[{ '^NDX': 'NDX', '^GSPC': 'SPX' }[d.symbol]];
+    if (ind) {   // Index → Indikation über den Future (läuft fast rund um die Uhr)
+      if (!rows.some(r => r.item.sym === ind.sym)) rows.push({
+        name: ind.name, rank: 0.6, meta: `${ind.sym} · statt ${d.symbol}, das nur zur US-Börsenzeit läuft`,
+        tag: '<span class="tag av">Indikation, fast rund um die Uhr</span>',
+        item: { src: 'yf', sym: ind.sym, name: ind.name, cur: 'USD' },
+      });
+      continue;
+    }
     const us = YF_US_EXCH.has(d.exchange);
     if (us && settings.td && ['EQUITY', 'ETF'].includes(d.quoteType)) continue;   // US-Aktien kommen von Twelve Data
     const suf = yfSuffix(d.symbol);

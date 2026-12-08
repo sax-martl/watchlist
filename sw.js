@@ -2,7 +2,7 @@
  * Kursdaten werden NICHT hier gecacht (die liegen im localStorage der App).
  * Bei Änderungen an der App VERSION hochzählen.
  */
-const VERSION = 'wl-v9';
+const VERSION = 'wl-v10';
 const ASSETS = [
   './',
   './index.html',
